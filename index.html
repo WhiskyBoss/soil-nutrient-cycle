@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>土壤養分循環 Soil Nutrient Cycle</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#141a12;color:#edf3e6}
+header{padding:22px 18px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h1 span{color:#a8d86e;font-size:.55em;display:block;letter-spacing:.12em}
+.sub{color:#c3d4b2;line-height:1.6}.wrap{max-width:1100px;margin:auto;padding:14px;display:grid;grid-template-columns:320px 1fr;gap:16px}
+@media(max-width:760px){.wrap{grid-template-columns:1fr}}
+.card{background:#1e2a1a;border:1px solid #3c5a30;border-radius:16px;padding:16px}
+label{display:block;margin:12px 0 4px;font-size:14px}input[type=range]{width:100%;accent-color:#8fce4e}select,button{width:100%;padding:10px;border-radius:10px;border:1px solid #4d7340;background:#141a12;color:#fff}
+button{background:#4a7c2f;font-weight:700;cursor:pointer;margin-top:12px}.val{float:right;color:#ffe28a}
+canvas{width:100%;height:300px;background:#0d120b;border-radius:12px;display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}.stat{background:#141a12;border-radius:12px;padding:12px}.stat b{display:block;font-size:21px;color:#ffe28a}.stat span{font-size:12px;color:#a9bf97}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #3c5a30;text-align:right}td:first-child,th:first-child{text-align:left}
+footer{max-width:1100px;margin:auto;padding:10px 18px 28px;color:#93a983;font-size:13px;line-height:1.7}.tag{display:inline-block;background:#5a4a12;color:#ffe28a;border-radius:999px;padding:2px 9px;font-size:12px}
+</style></head><body>
+<header><h1>🌱 土壤養分循環 <span>SOIL NUTRIENT CYCLE · N / P / K POOL ODEs</span></h1>
+<p class="sub">耦合氮、磷、鉀庫的常微分方程：有機氮礦化、硝化、反硝化、淋洗、磷固定/釋放、鉀交換與作物吸收（Michaelis–Menten）。施肥時機與降雨非線性交互——暴雨前施氮肥，硝酸鹽就被沖走。 <span class="tag">參數為示意值</span></p></header>
+<div class="wrap">
+<section class="card"><h2>控制</h2>
+<label>氮肥量 kg N/ha <span class="val" id="v-nfert"></span></label><input type="range" id="nfert" min="0" max="300" step="10" value="150">
+<label>施肥日（第 N 天） <span class="val" id="v-fday"></span></label><input type="range" id="fday" min="0" max="150" step="5" value="20">
+<label>分次施肥次數 <span class="val" id="v-splits"></span></label><input type="range" id="splits" min="1" max="4" step="1" value="2">
+<label>磷肥 kg P/ha <span class="val" id="v-pfert"></span></label><input type="range" id="pfert" min="0" max="120" step="5" value="40">
+<label>鉀肥 kg K/ha <span class="val" id="v-kfert"></span></label><input type="range" id="kfert" min="0" max="240" step="10" value="100">
+<label>季降雨量 mm <span class="val" id="v-rain"></span></label><input type="range" id="rain" min="0" max="1200" step="50" value="550">
+<label>暴雨集中度（0均勻–1集中） <span class="val" id="v-storm"></span></label><input type="range" id="storm" min="0" max="1" step="0.1" value="0.5">
+<label>土壤溫度 °C <span class="val" id="v-temp"></span></label><input type="range" id="temp" min="8" max="34" step="1" value="24">
+<label>土壤有機質 % <span class="val" id="v-om"></span></label><input type="range" id="om" min="0.5" max="6" step="0.5" value="2.5">
+<button id="cmpBtn">⚖️ 比較施肥時機（早/中/晚/分次）</button>
+<p id="cmpOut" style="line-height:1.6;color:#ffe28a"></p></section>
+<section>
+<div class="card"><h2>養分庫動態（kg/ha）</h2><canvas id="chart" width="720" height="300"></canvas>
+<div class="stats">
+<div class="stat"><b id="s-upn">–</b><span>作物吸氮 kg/ha</span></div>
+<div class="stat"><b id="s-leach">–</b><span>硝酸鹽淋洗損失</span></div>
+<div class="stat"><b id="s-nue">–</b><span>氮利用效率 NUE</span></div>
+<div class="stat"><b id="s-upp">–</b><span>作物吸磷 kg/ha</span></div>
+<div class="stat"><b id="s-upk">–</b><span>作物吸鉀 kg/ha</span></div>
+<div class="stat"><b id="s-limit">–</b><span>最限制養分（示意）</span></div>
+</div></div>
+<div class="card" style="margin-top:16px"><h2>季末養分收支表</h2><div style="overflow:auto"><table>
+<thead><tr><th>項目</th><th>N</th><th>P</th><th>K</th></tr></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub">收支 = 施肥 + 礦化釋放 − 作物吸收 − 淋洗/氣態損失 − 固定。殘留無機氮高但吸收低，通常代表施肥太晚或暴雨沖刷。</p></div>
+</section></div>
+<footer>免責聲明：非營利教育用途，模型為教學示意，參數為示意值，非農業專業建議。實際施肥請依土壤檢測報告與專業農藝師建議，並注意水源保護法規。</footer>
+<script>
+"use strict";
+// ---------- Coupled N/P/K pool ODEs (all pools kg/ha) ----------
+// State: orgN, nh4, no3, labileP, fixedP, exchK, solK, upN, upP, upK, leachN, gasN, leachK
+var KEYS=["orgN","nh4","no3","labileP","fixedP","exchK","solK","upN","upP","upK","leachN","gasN","leachK"];
+function q10(temp){return Math.pow(2,(temp-20)/10);}
+function moistureFactor(rainMmPerDay){return Math.min(1,0.35+rainMmPerDay/6);} // 示意
+// Crop nutrient demand rate (kg/ha/day): bell curve over season, peak mid-season
+function demandRate(day,days,totalDemand){
+  var x=day/days; if(x<0||x>1)return 0;
+  var shape=Math.exp(-Math.pow((x-0.45)/0.22,2)); // peak ~45% season
+  return totalDemand*shape/ (days*0.39); // normalized approx so integral ≈ totalDemand
+}
+function michaelis(pool,km){return pool/(pool+km);}
+// derivatives: s=state obj, env={temp,rain (mm/day),day,days,demand:{N,P,K}}
+function derivs(s,env){
+  var fT=q10(env.temp), fM=moistureFactor(env.rain);
+  var mineral=0.00045*fT*fM*s.orgN;                 // orgN -> NH4
+  var nitrif=0.09*fT*fM*s.nh4;                      // NH4 -> NO3
+  var denit=0.012*fM*Math.min(1,env.rain/10)*s.no3; // NO3 -> gas (wet days)
+  var leachFrac=Math.min(0.35,Math.max(0,(env.rain-4))*0.012); // drainage-driven
+  var leachNO3=leachFrac*s.no3;
+  var leachK=leachFrac*0.35*s.solK;                 // K leaches slower (exchange buffer)
+  var pFix=0.02*s.labileP, pRel=0.0015*fT*s.fixedP;
+  var kAds=0.05*s.solK, kDes=0.012*s.exchK;
+  // uptake: demand × availability (Michaelis-Menten on available pool), split NH4/NO3
+  var availN=s.nh4+s.no3;
+  var upN=demandRate(env.day,env.days,env.demand.N)*michaelis(availN,18);
+  upN=Math.min(upN,availN*0.9);
+  var upNH4=availN>0?upN*s.nh4/availN:0, upNO3=upN-upNH4;
+  var upP=Math.min(demandRate(env.day,env.days,env.demand.P)*michaelis(s.labileP,6),s.labileP*0.9);
+  var upK=Math.min(demandRate(env.day,env.days,env.demand.K)*michaelis(s.solK+s.exchK*0.3,25),(s.solK)*0.9+0.01*s.exchK);
+  var upKsol=Math.min(upK,s.solK*0.95), upKexch=upK-upKsol;
+  return{
+    orgN:-mineral, nh4:mineral-nitrif-upNH4, no3:nitrif-denit-leachNO3-upNO3,
+    labileP:-pFix+pRel-upP, fixedP:pFix-pRel,
+    exchK:-kDes+kAds-upKexch, solK:kDes-kAds-leachK-upKsol,
+    upN:upN,upP:upP,upK:upK,leachN:leachNO3,gasN:denit,leachK:leachK,
+    _flux:{mineral:mineral,nitrif:nitrif,denit:denit,leachNO3:leachNO3}
+  };
+}
+function rk4Step(s,env,dt){
+  dt=dt||1;
+  function add(a,d,h){var o={};KEYS.forEach(function(k){o[k]=a[k]+(d[k]||0)*h;});return o;}
+  var k1=derivs(s,env),k2=derivs(add(s,k1,dt/2),env),k3=derivs(add(s,k2,dt/2),env),k4=derivs(add(s,k3,dt),env);
+  var out={};
+  KEYS.forEach(function(k){out[k]=Math.max(0,s[k]+dt/6*(k1[k]+2*k2[k]+2*k3[k]+k4[k]));});
+  return out;
+}
+// Deterministic rainfall series: total mm over season, storminess concentrates into events (seeded LCG)
+function rainfallSeries(days,totalMm,storminess,seed){
+  var rnd=seed||12345; function rand(){rnd=(rnd*1103515245+12345)%2147483648;return rnd/2147483648;}
+  var weights=[];
+  for(var d=0;d<days;d++){var u=rand();weights.push(Math.pow(u,1+storminess*6)+0.02*(1-storminess));}
+  var sum=weights.reduce(function(a,b){return a+b;},0);
+  return weights.map(function(w){return totalMm*w/sum;});
+}
+function initialState(omPct){
+  return{orgN:omPct*900,nh4:8,no3:14,labileP:22,fixedP:180,exchK:160,solK:28,upN:0,upP:0,upK:0,leachN:0,gasN:0,leachK:0};
+}
+function simulateSeason(opts){
+  var days=opts.days||160;
+  var s=initialState(opts.om==null?2.5:opts.om);
+  var rain=opts.rainSeries||rainfallSeries(days,opts.rainTotal||550,opts.storminess==null?0.5:opts.storminess,opts.seed);
+  var splits=opts.splits||1, fday=opts.fertDay==null?20:opts.fertDay;
+  var fertDays=[];for(var i=0;i<splits;i++)fertDays.push(Math.min(days-1,fday+i*30));
+  var demand=opts.demand||{N:190,P:34,K:170}; // 示意 crop demand totals
+  var daily=[],appliedN=0;
+  for(var d=0;d<days;d++){
+    if(fertDays.indexOf(d)>=0){
+      var nDose=(opts.nFert||0)/splits; s.nh4+=nDose*0.55; s.no3+=nDose*0.45; appliedN+=nDose;
+      s.labileP+=(opts.pFert||0)/splits; s.solK+=(opts.kFert||0)/splits*0.6; s.exchK+=(opts.kFert||0)/splits*0.4;
+    }
+    var env={temp:opts.temp==null?24:opts.temp,rain:rain[d],day:d,days:days,demand:demand};
+    s=rk4Step(s,env,1);
+    daily.push(Object.assign({day:d,rain:rain[d]},s));
+  }
+  var nue=appliedN>0?s.upN/appliedN:0;
+  var suff={N:s.upN/demand.N,P:s.upP/demand.P,K:s.upK/demand.K};
+  var limiting=Object.keys(suff).reduce(function(a,k){return suff[k]<suff[a]?k:a;},"N");
+  return{daily:daily,final:s,appliedN:appliedN,nue:nue,sufficiency:suff,limiting:limiting,rain:rain,days:days};
+}
+function compareTiming(opts){
+  var scenarios=[
+    {name:"早施（第0天一次）",fertDay:0,splits:1},
+    {name:"適期（第20天一次）",fertDay:20,splits:1},
+    {name:"晚施（第80天一次）",fertDay:80,splits:1},
+    {name:"分次（第20天起×3）",fertDay:20,splits:3}
+  ];
+  return scenarios.map(function(sc){var r=simulateSeason(Object.assign({},opts,sc));
+    return{name:sc.name,upN:r.final.upN,leachN:r.final.leachN,nue:r.nue};});
+}
+// ---------- UI ----------
+var state={result:null};
+function $(id){return document.getElementById(id);}
+function readOpts(){return{nFert:+$("nfert").value,fertDay:+$("fday").value,splits:+$("splits").value,pFert:+$("pfert").value,kFert:+$("kfert").value,rainTotal:+$("rain").value,storminess:+$("storm").value,temp:+$("temp").value,om:+$("om").value,days:160};}
+function draw(r){
+  var c=$("chart");if(!c)return;var ctx=null;try{ctx=c.getContext("2d");}catch(e){}if(!ctx)return;
+  var W=c.width,H=c.height;ctx.clearRect(0,0,W,H);
+  // rain bars
+  var maxRain=Math.max.apply(null,r.rain.concat([1]));
+  ctx.fillStyle="rgba(90,160,255,0.45)";
+  r.daily.forEach(function(d,i){var x=30+i/(r.days-1)*(W-40),h=d.rain/maxRain*70;ctx.fillRect(x,H-24-h,2,h);});
+  var series=[["no3","#7ee787","硝酸鹽 NO₃"],["nh4","#ffe28a","銨 NH₄"],["labileP","#ff9f6e","有效磷 P"],["solK","#c792ea","溶液鉀 K"],["upN","#4db2ff","累積吸氮"]];
+  var mx=10;r.daily.forEach(function(d){series.forEach(function(s){mx=Math.max(mx,d[s[0]]);});});
+  series.forEach(function(s){ctx.strokeStyle=s[1];ctx.lineWidth=2;ctx.beginPath();
+    r.daily.forEach(function(d,i){var x=30+i/(r.days-1)*(W-40),y=H-24-(d[s[0]]/mx)*(H-60);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();});
+  ctx.lineWidth=1;ctx.fillStyle="#edf3e6";ctx.font="12px sans-serif";
+  ctx.fillText(series.map(function(s){return s[2];}).join("  ")+"  藍柱=降雨",32,20);
+}
+function render(){
+  ["nfert","fday","splits","pfert","kfert","rain","storm","temp","om"].forEach(function(id){var el=$("v-"+id);if(el)el.textContent=$(id).value;});
+  var opts=readOpts(),r=simulateSeason(opts);state.result=r;state.opts=opts;
+  var f=r.final;
+  $("s-upn").textContent=f.upN.toFixed(0);$("s-leach").textContent=f.leachN.toFixed(0);
+  $("s-nue").textContent=(r.nue*100).toFixed(0)+"%";$("s-upp").textContent=f.upP.toFixed(0);
+  $("s-upk").textContent=f.upK.toFixed(0);$("s-limit").textContent=r.limiting;
+  var rows=[["施肥投入",r.appliedN,opts.pFert,opts.kFert],
+    ["作物吸收",f.upN,f.upP,f.upK],
+    ["淋洗損失",f.leachN,0,f.leachK],
+    ["氣態損失（反硝化）",f.gasN,0,0],
+    ["季末有效庫殘留",f.nh4+f.no3,f.labileP,f.solK+f.exchK],
+    ["季末固定/有機庫",f.orgN,f.fixedP,0]];
+  $("tbody").innerHTML=rows.map(function(x){return "<tr><td>"+x[0]+"</td><td>"+x[1].toFixed(0)+"</td><td>"+x[2].toFixed(0)+"</td><td>"+x[3].toFixed(0)+"</td></tr>";}).join("");
+  draw(r);
+}
+["nfert","fday","splits","pfert","kfert","rain","storm","temp","om"].forEach(function(id){var el=$(id);if(el){el.addEventListener("input",render);el.addEventListener("change",render);}});
+var cb=$("cmpBtn");if(cb)cb.addEventListener("click",function(){var rows=compareTiming(readOpts());state.compare=rows;
+  $("cmpOut").innerHTML=rows.map(function(x){return x.name+"：吸氮 "+x.upN.toFixed(0)+"、淋洗 "+x.leachN.toFixed(0)+"、NUE "+(x.nue*100).toFixed(0)+"%";}).join("<br>");});
+render();
+window.__app={q10:q10,demandRate:demandRate,michaelis:michaelis,derivs:derivs,rk4Step:rk4Step,rainfallSeries:rainfallSeries,initialState:initialState,simulateSeason:simulateSeason,compareTiming:compareTiming,KEYS:KEYS,state:state};
+</script></body></html>
